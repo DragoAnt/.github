@@ -45,8 +45,12 @@ on:
         description: Run dotnet pack and upload the packages artifact.
         type: boolean
         default: false
+      package-tests:
+        description: Glob of test projects outside the solution to run against the packed packages, with the packages folder as a source and -p:Version. Needs version and pack.
+        type: string
+        default: ''
       runs-on:
-        description: Runner label.
+        description: Runner label, Linux or Windows.
         type: string
         default: ubuntu-24.04
       timeout-minutes:
@@ -66,6 +70,9 @@ jobs:
     name: Build and test
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        shell: bash
     outputs:
       packages-artifact: ${{ steps.pack.outputs.artifact }}
     env:
@@ -154,6 +161,67 @@ jobs:
           dotnet test ${SOLUTION:+--solution "$SOLUTION"} -c "$CONFIGURATION" --no-build --no-progress \
             --results-directory "$RESULTS_DIR" $TEST_ARGUMENTS
 
+      - name: Pack
+        id: pack
+        if: ${{ inputs.pack }}
+        run: |
+          # shellcheck disable=SC2086
+          # Not --no-build: it silently leaves out project references that are packed as content.
+          dotnet pack ${SOLUTION:+"$SOLUTION"} -c "$CONFIGURATION" --no-restore -o "$PACKAGES_DIR" $BUILD_PROPS
+          mapfile -t packages < <(find "$PACKAGES_DIR" -maxdepth 1 -name '*.nupkg' -printf '%f\n' | sort)
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "::error::dotnet pack produced no packages"
+            exit 1
+          fi
+          {
+            echo "## Packages"
+            echo
+            for package in "${packages[@]}"; do echo "- \`$package\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$VERSION" ]; then
+            for package in "${packages[@]}"; do
+              case "$package" in
+                *."$VERSION".nupkg) ;;
+                *) echo "::error::$package does not carry version $VERSION"; exit 1 ;;
+              esac
+            done
+          fi
+          echo "artifact=packages" >> "$GITHUB_OUTPUT"
+
+      - name: Package tests
+        if: ${{ inputs.package-tests != '' }}
+        env:
+          PACKAGE_TESTS: ${{ inputs.package-tests }}
+          TEST_ARGUMENTS: ${{ inputs.test-arguments }}
+        run: |
+          if [ -z "$VERSION" ] || [ ! -d "$PACKAGES_DIR" ]; then
+            echo "::error::package-tests needs the 'version' input and pack: true"
+            exit 1
+          fi
+          mapfile -t projects < <(compgen -G "$PACKAGE_TESTS" | sort)
+          if [ "${#projects[@]}" -eq 0 ]; then
+            echo "::error::package-tests '$PACKAGE_TESTS' matches no project"
+            exit 1
+          fi
+          # A re-run restores the cache of the first run: drop this version so the new packages are tested.
+          for package in "$PACKAGES_DIR"/*."$VERSION".nupkg; do
+            id=$(basename "$package" ".$VERSION.nupkg")
+            rm -rf "${NUGET_PACKAGES:?}/${id,,}/${VERSION,,}"
+          done
+          failed=()
+          for project in "${projects[@]}"; do
+            echo "::group::$project"
+            # shellcheck disable=SC2086
+            dotnet test --project "$project" -c "$CONFIGURATION" --no-progress $BUILD_PROPS \
+              "-p:RestoreAdditionalProjectSources=$PACKAGES_DIR" \
+              --results-directory "$RESULTS_DIR" $TEST_ARGUMENTS || failed+=("$project")
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf '::error::package tests failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
+
       - name: Test summary
         if: ${{ !cancelled() }}
         shell: python
@@ -238,7 +306,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: test-results
+          name: test-results-${{ inputs.runs-on }}
           path: ${{ env.RESULTS_DIR }}
           if-no-files-found: ignore
           retention-days: 14
@@ -247,35 +315,9 @@ jobs:
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: coverage
+          name: coverage-${{ inputs.runs-on }}
           path: ${{ env.COVERAGE_DIR }}
           retention-days: 14
-
-      - name: Pack
-        id: pack
-        if: ${{ inputs.pack }}
-        run: |
-          # shellcheck disable=SC2086
-          dotnet pack ${SOLUTION:+"$SOLUTION"} -c "$CONFIGURATION" --no-build -o "$PACKAGES_DIR" $BUILD_PROPS
-          mapfile -t packages < <(find "$PACKAGES_DIR" -maxdepth 1 -name '*.nupkg' -printf '%f\n' | sort)
-          if [ "${#packages[@]}" -eq 0 ]; then
-            echo "::error::dotnet pack produced no packages"
-            exit 1
-          fi
-          {
-            echo "## Packages"
-            echo
-            for package in "${packages[@]}"; do echo "- \`$package\`"; done
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$VERSION" ]; then
-            for package in "${packages[@]}"; do
-              case "$package" in
-                *."$VERSION".nupkg) ;;
-                *) echo "::error::$package does not carry version $VERSION"; exit 1 ;;
-              esac
-            done
-          fi
-          echo "artifact=packages" >> "$GITHUB_OUTPUT"
 
       - name: Upload packages
         if: ${{ inputs.pack }}
