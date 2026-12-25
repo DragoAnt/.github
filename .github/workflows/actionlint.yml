@@ -28,4 +28,10 @@ jobs:
       - name: actionlint
         uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
-          args: -color .github/workflows/actionlint.yml .github/workflows/dotnet-build.yml workflow-templates/dotnet-ci.yml workflow-templates/dotnet-release.yml
+          args: -color .github/workflows/actionlint.yml .github/workflows/dotnet-build.yml .github/workflows/dotnet-release.yml .github/workflows/repositories.yml workflow-templates/dotnet-ci.yml workflow-templates/dotnet-release.yml
+
+      - name: Test the scripts
+        run: |
+          shellcheck tools/*.sh nuget-push/*.sh
+          sh tools/check-repositories.tests.sh
+          sh nuget-push/check-published.tests.sh

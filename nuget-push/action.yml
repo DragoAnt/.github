@@ -1,0 +1,54 @@
+name: nuget-push
+description: Log in to nuget.org with Trusted Publishing and push the packages of a workflow artifact. Without an artifact it only checks the login.
+
+inputs:
+  user:
+    description: nuget.org user name that created the Trusted Publishing policy (the NUGET_USER secret).
+    required: true
+  artifact:
+    description: Name of the artifact with the packages. Empty only checks the login.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: NuGet login (Trusted Publishing)
+      id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: ${{ inputs.user }}
+
+    - name: Explain a refused login
+      if: ${{ failure() && steps.login.outcome == 'failure' }}
+      shell: bash
+      env:
+        HAS_USER: ${{ inputs.user != '' }}
+      run: |
+        if [ "$HAS_USER" != true ]; then
+          echo "::error::the NUGET_USER secret is empty or not visible to this repository"
+        else
+          echo "::error::nuget.org refused the login. It needs a Trusted Publishing policy: repository owner '${GITHUB_REPOSITORY%%/*}', repository '${GITHUB_REPOSITORY#*/}', workflow file 'release.yml', environment 'nuget', created by the account in NUGET_USER"
+        fi
+
+    - name: Download packages
+      if: ${{ inputs.artifact != '' }}
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: ${{ inputs.artifact }}
+        path: packages
+
+    - name: Check the versions on nuget.org
+      if: ${{ inputs.artifact != '' }}
+      shell: bash
+      run: sh "$GITHUB_ACTION_PATH/check-published.sh" "$GITHUB_SHA" packages/*.nupkg
+
+    - name: Push
+      if: ${{ inputs.artifact != '' }}
+      shell: bash
+      env:
+        NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      run: |
+        # Only a re-run may meet its own packages.
+        again=()
+        if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then again=(--skip-duplicate); fi
+        dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json "${again[@]}"

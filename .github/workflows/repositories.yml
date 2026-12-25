@@ -1,0 +1,37 @@
+name: repositories
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Compare with the shared workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check every public repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # MSBuildKit releases a zip, not NuGet packages.
+          SKIP: MSBuildKit
+        run: |
+          gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/repos?type=public&per_page=100" \
+            --jq '.[] | select(.archived | not) | .name' > "$RUNNER_TEMP/names"
+          mkdir "$RUNNER_TEMP/repositories"
+          while read -r name; do
+            [ "$name" != "$SKIP" ] || continue
+            git clone -q --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/$name.git" "$RUNNER_TEMP/repositories/$name"
+          done < "$RUNNER_TEMP/names"
+          find "$RUNNER_TEMP/repositories" -mindepth 1 -maxdepth 1 -print0 | sort -z \
+            | xargs -0 sh tools/check-repositories.sh workflow-templates/dotnet-release.yml | tee -a "$GITHUB_STEP_SUMMARY"

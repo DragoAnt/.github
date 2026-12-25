@@ -1,0 +1,85 @@
+name: dotnet-release
+
+# Called by each repository's release.yml. The nuget.org login and push stay in the caller:
+# nuget.org accepts only a workflow file that lives in the repository named in the policy.
+on:
+  workflow_call:
+    inputs:
+      solution:
+        description: Solution to build, see dotnet-build.yml.
+        type: string
+        default: ''
+      coverage-threshold:
+        description: Minimum merged line coverage in percent; 0 only reports.
+        type: number
+        default: 0
+      package-tests:
+        description: Test projects to run against the packed packages, see dotnet-build.yml.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version from tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version="${TAG#v}"
+          ident='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          semver="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$ident(\.$ident)*)?$"
+          if ! [[ "$TAG" == v* && "$version" =~ $semver ]]; then
+            echo "::error::release tag '$TAG' is not vMAJOR.MINOR.PATCH[-suffix]"
+            exit 1
+          fi
+          if [[ "$version" == 9999.* ]]; then
+            echo "::error::9999.x is the local development version and is never published"
+            exit 1
+          fi
+          if [[ "$PRERELEASE" == "true" && "$version" != *-* ]]; then
+            echo "::error::the release is marked pre-release but '$TAG' has no -suffix"
+            exit 1
+          fi
+          if [[ "$PRERELEASE" != "true" && "$version" == *-* ]]; then
+            echo "::error::'$TAG' is a pre-release version; tick 'Set as a pre-release' on the release"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version"
+
+      - name: Stable releases come from the default branch
+        if: ${{ !github.event.release.prerelease }}
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$BRANCH"; then
+            echo "::error::the commit of the tag is not on $BRANCH; only a pre-release may be tagged elsewhere"
+            exit 1
+          fi
+
+  build:
+    name: Build, test, pack
+    needs: version
+    uses: ./.github/workflows/dotnet-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      solution: ${{ inputs.solution }}
+      coverage-threshold: ${{ inputs.coverage-threshold }}
+      package-tests: ${{ inputs.package-tests }}
+      pack: true
