@@ -30,7 +30,7 @@ Tests are xUnit v3 projects named `*.Tests`; the kit wires the test platform, co
 
 ### Shared build settings
 
-Every repository builds with the settings of [MSBuildKit](https://github.com/DragoAnt/MSBuildKit). Look at the root, or at `src/`, to see how a repository gets them:
+Every repository builds with the settings of [DragoAnt.Build.Sdk](https://github.com/DragoAnt/Build.Sdk). Look at the root, or at `src/`, to see how a repository gets them:
 
 | You see | It means | A newer version |
 | --- | --- | --- |

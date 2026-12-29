@@ -15,7 +15,7 @@ Small, focused .NET libraries — MIT-licensed, published on [nuget.org](https:/
 
 ## How the packages are built
 
-[MSBuildKit](https://github.com/DragoAnt/MSBuildKit) [![Release](https://img.shields.io/github/v/release/DragoAnt/MSBuildKit)](https://github.com/DragoAnt/MSBuildKit/releases) — shared MSBuild settings committed as plain files: nuget.org-ready package metadata with build-time checks, versions from release tags, Microsoft.Testing.Platform tests with coverage. Extensions.System.Text.Json builds with it and the shared CI workflow in [DragoAnt/.github](https://github.com/DragoAnt/.github); the other repositories are moving over.
+[Build.Sdk](https://github.com/DragoAnt/Build.Sdk) [![NuGet](https://img.shields.io/nuget/v/DragoAnt.Build.Sdk)](https://www.nuget.org/packages/DragoAnt.Build.Sdk) — an MSBuild project SDK, pinned in `global.json`: nuget.org-ready package metadata with build-time checks, versions from release tags, Microsoft.Testing.Platform tests with coverage, analyzers by name. A company makes a copy under its own name with `da-sdk`.
 
 <!-- Support the work: add a line here once .github/FUNDING.yml exists. -->
 
