@@ -23,8 +23,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # MSBuildKit releases a zip, not NuGet packages.
-          SKIP: MSBuildKit
+          # Build.Sdk packs itself, so it has a release workflow of its own.
+          SKIP: Build.Sdk
         run: |
           gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/repos?type=public&per_page=100" \
             --jq '.[] | select(.archived | not) | .name' > "$RUNNER_TEMP/names"
