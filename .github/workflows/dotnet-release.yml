@@ -17,6 +17,10 @@ on:
         description: Test projects to run against the packed packages, see dotnet-build.yml.
         type: string
         default: ''
+      test-arguments:
+        description: Extra arguments for dotnet test, see dotnet-build.yml.
+        type: string
+        default: --report-xunit-trx --report-xunit-junit --coverage --coverage-output-format cobertura
 
 permissions:
   contents: read
@@ -74,6 +78,7 @@ jobs:
           fi
 
   build:
+    # On every system of dotnet-build.yml: the push waits for all of them.
     name: Build, test, pack
     needs: version
     uses: ./.github/workflows/dotnet-build.yml
@@ -82,4 +87,5 @@ jobs:
       solution: ${{ inputs.solution }}
       coverage-threshold: ${{ inputs.coverage-threshold }}
       package-tests: ${{ inputs.package-tests }}
+      test-arguments: ${{ inputs.test-arguments }}
       pack: true

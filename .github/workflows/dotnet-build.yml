@@ -42,17 +42,21 @@ on:
         type: string
         default: 5.5.11
       pack:
-        description: Run dotnet pack and upload the packages artifact.
+        description: Run dotnet pack on the first system and upload the packages artifact.
         type: boolean
         default: false
       package-tests:
         description: Glob of test projects outside the solution to run against the packed packages, with the packages folder as a source and -p:Version. Needs version and pack.
         type: string
         default: ''
-      runs-on:
-        description: Runner label, Linux or Windows.
+      systems:
+        description: Runner labels to build and test on, as a JSON array. Packages and package tests come from the first one.
         type: string
-        default: ubuntu-24.04
+        default: '["ubuntu-24.04", "windows-2025", "macos-15"]'
+      runs-on:
+        description: One runner label instead of systems, for a caller with a matrix of its own.
+        type: string
+        default: ''
       timeout-minutes:
         description: Job timeout.
         type: number
@@ -60,22 +64,26 @@ on:
     outputs:
       packages-artifact:
         description: Name of the uploaded packages artifact (set when pack is true).
-        value: ${{ jobs.build.outputs.packages-artifact }}
+        value: ${{ inputs.pack && 'packages' || '' }}
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build and test
-    runs-on: ${{ inputs.runs-on }}
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.runs-on == '' && inputs.systems || format('["{0}"]', inputs.runs-on)) }}
+    runs-on: ${{ matrix.system }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     defaults:
       run:
         shell: bash
-    outputs:
-      packages-artifact: ${{ steps.pack.outputs.artifact }}
     env:
+      # Package tests need the packages of this very run, so both stay on one system.
+      PACKS: ${{ inputs.pack && strategy.job-index == 0 }}
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -99,10 +107,12 @@ jobs:
           GLOBAL_JSON: ${{ inputs.global-json-file }}
         run: |
           if [ -z "$SOLUTION" ]; then
-            for pattern in '*.slnx' '*.sln'; do
-              mapfile -t found < <(find . -maxdepth 1 -name "$pattern" -printf '%f\n' | sort)
+            # macOS has bash 3.2 and BSD find: no mapfile, no -printf.
+            shopt -s nullglob
+            for extension in slnx sln; do
+              found=(*."$extension")
               if [ "${#found[@]}" -gt 1 ]; then
-                echo "::error::several $pattern files at the repository root (${found[*]}); set the 'solution' input"
+                echo "::error::several *.$extension files at the repository root (${found[*]}); set the 'solution' input"
                 exit 1
               fi
               if [ "${#found[@]}" -eq 1 ]; then SOLUTION="${found[0]}"; break; fi
@@ -162,13 +172,14 @@ jobs:
             --results-directory "$RESULTS_DIR" $TEST_ARGUMENTS
 
       - name: Pack
-        id: pack
-        if: ${{ inputs.pack }}
+        if: ${{ env.PACKS == 'true' }}
         run: |
           # shellcheck disable=SC2086
           # Not --no-build: it silently leaves out project references that are packed as content.
           dotnet pack ${SOLUTION:+"$SOLUTION"} -c "$CONFIGURATION" --no-restore -o "$PACKAGES_DIR" $BUILD_PROPS
-          mapfile -t packages < <(find "$PACKAGES_DIR" -maxdepth 1 -name '*.nupkg' -printf '%f\n' | sort)
+          shopt -s nullglob
+          packages=("$PACKAGES_DIR"/*.nupkg)
+          packages=("${packages[@]##*/}")
           if [ "${#packages[@]}" -eq 0 ]; then
             echo "::error::dotnet pack produced no packages"
             exit 1
@@ -186,10 +197,9 @@ jobs:
               esac
             done
           fi
-          echo "artifact=packages" >> "$GITHUB_OUTPUT"
 
       - name: Package tests
-        if: ${{ inputs.package-tests != '' }}
+        if: ${{ inputs.package-tests != '' && (env.PACKS == 'true' || !inputs.pack) }}
         env:
           PACKAGE_TESTS: ${{ inputs.package-tests }}
           TEST_ARGUMENTS: ${{ inputs.test-arguments }}
@@ -198,7 +208,8 @@ jobs:
             echo "::error::package-tests needs the 'version' input and pack: true"
             exit 1
           fi
-          mapfile -t projects < <(compgen -G "$PACKAGE_TESTS" | sort)
+          projects=()
+          while IFS= read -r project; do projects+=("$project"); done < <(compgen -G "$PACKAGE_TESTS" | sort)
           if [ "${#projects[@]}" -eq 0 ]; then
             echo "::error::package-tests '$PACKAGE_TESTS' matches no project"
             exit 1
@@ -206,7 +217,7 @@ jobs:
           # A re-run restores the cache of the first run: drop this version so the new packages are tested.
           for package in "$PACKAGES_DIR"/*."$VERSION".nupkg; do
             id=$(basename "$package" ".$VERSION.nupkg")
-            rm -rf "${NUGET_PACKAGES:?}/${id,,}/${VERSION,,}"
+            rm -rf "${NUGET_PACKAGES:?}/$(printf '%s/%s' "$id" "$VERSION" | tr '[:upper:]' '[:lower:]')"
           done
           failed=()
           for project in "${projects[@]}"; do
@@ -306,7 +317,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: test-results-${{ inputs.runs-on }}
+          name: test-results-${{ matrix.system }}
           path: ${{ env.RESULTS_DIR }}
           if-no-files-found: ignore
           retention-days: 14
@@ -315,12 +326,12 @@ jobs:
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: coverage-${{ inputs.runs-on }}
+          name: coverage-${{ matrix.system }}
           path: ${{ env.COVERAGE_DIR }}
           retention-days: 14
 
       - name: Upload packages
-        if: ${{ inputs.pack }}
+        if: ${{ env.PACKS == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: packages
