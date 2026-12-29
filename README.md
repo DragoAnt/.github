@@ -15,7 +15,7 @@ Organization defaults for every DragoAnt repository.
 
 ## Reusable workflow `dotnet-build.yml`
 
-Restores, builds and tests a .NET solution on Microsoft.Testing.Platform, writes a test table and a coverage summary to the job summary, and uploads the `test-results`, `coverage` and (with `pack: true`) `packages` artifacts. It needs only `contents: read`.
+Restores, builds and tests a .NET solution on Linux, Windows and macOS, on Microsoft.Testing.Platform, writes a test table and a coverage summary to the job summary, and uploads the `test-results-<system>`, `coverage-<system>` and (with `pack: true`) `packages` artifacts. It needs only `contents: read`.
 
 ```yaml
 jobs:
@@ -38,7 +38,8 @@ jobs:
 | `coverage-assembly-filters` | `-*.Tests;-*.Tests.*;-*.Benchmarks` | ReportGenerator assembly filters. |
 | `pack` | `false` | Pack and upload the `packages` artifact. |
 | `package-tests` | empty | Glob of test projects outside the solution, run after the pack against the packed packages: `-p:Version` and the packages folder as a source. Needs `version` and `pack: true`. |
-| `runs-on` | `ubuntu-24.04` | Runner label, Linux or Windows. For both, call the workflow from a matrix and set `pack` for one of them. |
+| `systems` | Linux, Windows and macOS | Runner labels as a JSON array. Every one builds and tests; the first one packs. |
+| `runs-on` | empty | One runner label instead of `systems`, for a caller with a matrix of its own. |
 | `timeout-minutes` | `30` | Job timeout. |
 
 Callers reference `@main`, not a commit: a fix is made once, CI builds exactly like a release, and the reference cannot vanish. The third-party actions inside are pinned to a commit SHA.
@@ -48,10 +49,10 @@ Callers reference `@main`, not a commit: a fix is made once, CI builds exactly l
 Create a GitHub release whose tag is the version: `v1.2.3`, or `v1.2.3-beta.1` with **Set as a pre-release** ticked. `release.yml`, the same file in every repository, then:
 
 1. logs in to nuget.org, so a missing policy fails before the tests;
-2. calls `dotnet-release.yml`: checks the tag, builds, tests and packs with that version. The commit of a stable release must be on the default branch; a pre-release may be tagged on any branch;
+2. calls `dotnet-release.yml`: checks the tag, builds and tests on every system, and packs with that version. A failed test on one of them stops the release. The commit of a stable release must be on the default branch; a pre-release may be tagged on any branch;
 3. pushes the packages. It fails when nuget.org has the version already; only a re-run of the same release skips what it pushed before, so **Re-run failed jobs** finishes a half push.
 
-Only `solution`, `coverage-threshold` and `package-tests` may be added to the `build` job, under `with:`.
+Only `solution`, `coverage-threshold`, `package-tests` and `test-arguments` may be added to the `build` job, under `with:`.
 
 The login and push jobs cannot move into the reusable workflow: nuget.org compares the token's `job_workflow_ref` with the repository and workflow file of the policy, and for a reusable workflow that claim names this repository. That is why they share the `nuget-push` action instead.
 
