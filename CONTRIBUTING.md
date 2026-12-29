@@ -4,13 +4,15 @@ Thank you for helping. This guide applies to every DragoAnt repository that does
 
 ## Before you start
 
+New here? Issues with the label [`good first issue`](https://github.com/search?q=org%3ADragoAnt+label%3A%22good+first+issue%22+state%3Aopen&type=issues) are small, say where to look, and are open for questions.
+
 - **Small fixes** (typos, docs, an obvious bug) — open a pull request directly.
 - **Anything larger** — open an issue first so the approach can be agreed before you write the code.
 - **Security issues** — report them privately, see [SECURITY.md](./SECURITY.md).
 
 ## Build and test
 
-The shared build settings come from [MSBuildKit](https://github.com/DragoAnt/MSBuildKit), committed as plain files under `.toolkit/`, so a plain clone builds — no submodules, nothing restored from a private feed:
+A plain clone builds: no submodules, nothing from a private feed.
 
 ```sh
 git clone https://github.com/DragoAnt/<repository>.git
@@ -26,17 +28,16 @@ dotnet test --solution <Name>.slnx -c Release --no-build
 
 Tests are xUnit v3 projects named `*.Tests`; the kit wires the test platform, coverage and reports into them. CI runs these steps through the shared [`dotnet-build.yml`](https://github.com/DragoAnt/.github/blob/main/.github/workflows/dotnet-build.yml) workflow, which also gates on coverage where the repository sets a threshold.
 
-### The build kit
+### Shared build settings
 
-Don't edit `.toolkit/` by hand. Move to another kit release with its update script and commit the result in its own pull request:
+Every repository builds with the settings of [MSBuildKit](https://github.com/DragoAnt/MSBuildKit). Look at the root, or at `src/`, to see how a repository gets them:
 
-```sh
-sh .toolkit/update.sh --version <x.y.z>     # or: pwsh .toolkit/update.ps1 -Version <x.y.z>
-```
+| You see | It means | A newer version |
+| --- | --- | --- |
+| `DragoAnt.Build.Sdk` in `global.json` | the SDK package, downloaded while the projects load | change the version in `global.json` |
+| a folder `.toolkit/` or `.mskit/` | the same settings as plain files, from before the SDK; these repositories move to the package | leave it as it is, and never edit it by hand |
 
-Repository settings live next to it: `Directory.Build.props` (target frameworks, copyright), `Directory.Version.props` (the next release's `VersionPrefix`) and `Directory.Packages.props` (package versions).
-
-A repository that still has a `.sln` and no `.toolkit/` builds with the same three commands against its solution file; follow its own README where it differs.
+The settings of the repository itself are in `Directory.Build.props` (target frameworks), `Directory.Version.props` (the next release's `VersionPrefix`) and `Directory.Packages.props` (package versions).
 
 ## Pull requests
 
@@ -46,6 +47,7 @@ A repository that still has a `.sln` and no `.toolkit/` builds with the same thr
 - Update the README (and the package README, if the repository has one) when usage changes.
 - Keep a pull request to one topic; unrelated clean-ups go in their own pull request.
 - The `ci` workflow must pass.
+- The default branch takes changes only through a pull request, from maintainers too.
 
 ## Releases
 
