@@ -29,11 +29,12 @@ jobs:
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `solution` | single `*.slnx`, else `*.sln`, at the root | Solution or project to build. |
-| `dotnet-version` | `8.0.x` and `9.0.x` | Extra SDKs, one per line, on top of the SDK pinned in `global.json`. |
+| `dotnet-version` | `8.0.x`, `9.0.x` and `10.0.1xx` | Extra SDKs, one per line, on top of the SDK pinned in `global.json`. |
 | `global-json-file` | `global.json` | Ignored when absent. |
 | `configuration` | `Release` | Build configuration. |
 | `version` | empty | Passed as `-p:Version`; empty leaves versioning to the repository. |
 | `test-arguments` | xUnit v3 TRX + JUnit reports, Cobertura coverage | Extra `dotnet test` arguments. JUnit files feed the test table. |
+| `test-timeout` | `15m` | Stops the tests and fails after this time. |
 | `coverage-threshold` | `0` | Minimum merged line coverage in percent; `0` only reports. |
 | `coverage-assembly-filters` | `-*.Tests;-*.Tests.*;-*.Benchmarks` | ReportGenerator assembly filters. |
 | `pack` | `false` | Pack and upload the `packages` artifact. |

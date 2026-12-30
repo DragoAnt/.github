@@ -8,11 +8,12 @@ on:
         type: string
         default: ''
       dotnet-version:
-        description: Extra SDKs/runtimes to install (one per line), on top of the SDK pinned in global-json-file.
+        description: Extra SDKs/runtimes to install (one per line), on top of the SDK pinned in global-json-file. 10.0.1xx is the oldest .NET 10 SDK, so a test can prove that a package works there.
         type: string
         default: |
           8.0.x
           9.0.x
+          10.0.1xx
       global-json-file:
         description: global.json that pins the SDK. Ignored when the file does not exist.
         type: string
@@ -29,6 +30,10 @@ on:
         description: Extra arguments for dotnet test (Microsoft.Testing.Platform). The default fits xUnit v3; JUnit files feed the job summary, Cobertura files the coverage report.
         type: string
         default: --report-xunit-trx --report-xunit-junit --coverage --coverage-output-format cobertura
+      test-timeout:
+        description: Stops the tests and fails after this time, for example 90s or 15m. .NET 11 counts it for the whole run, an older SDK for each test project.
+        type: string
+        default: 15m
       coverage-threshold:
         description: Minimum merged line coverage in percent; 0 only reports.
         type: number
@@ -166,10 +171,11 @@ jobs:
       - name: Test
         env:
           TEST_ARGUMENTS: ${{ inputs.test-arguments }}
+          TEST_TIMEOUT: ${{ inputs.test-timeout }}
         run: |
           # shellcheck disable=SC2086
           dotnet test ${SOLUTION:+--solution "$SOLUTION"} -c "$CONFIGURATION" --no-build --no-progress \
-            --results-directory "$RESULTS_DIR" $TEST_ARGUMENTS
+            --results-directory "$RESULTS_DIR" --timeout "$TEST_TIMEOUT" $TEST_ARGUMENTS
 
       - name: Pack
         if: ${{ env.PACKS == 'true' }}
@@ -203,6 +209,7 @@ jobs:
         env:
           PACKAGE_TESTS: ${{ inputs.package-tests }}
           TEST_ARGUMENTS: ${{ inputs.test-arguments }}
+          TEST_TIMEOUT: ${{ inputs.test-timeout }}
         run: |
           if [ -z "$VERSION" ] || [ ! -d "$PACKAGES_DIR" ]; then
             echo "::error::package-tests needs the 'version' input and pack: true"
@@ -225,7 +232,7 @@ jobs:
             # shellcheck disable=SC2086
             dotnet test --project "$project" -c "$CONFIGURATION" --no-progress $BUILD_PROPS \
               "-p:RestoreAdditionalProjectSources=$PACKAGES_DIR" \
-              --results-directory "$RESULTS_DIR" $TEST_ARGUMENTS || failed+=("$project")
+              --results-directory "$RESULTS_DIR" --timeout "$TEST_TIMEOUT" $TEST_ARGUMENTS || failed+=("$project")
             echo "::endgroup::"
           done
           if [ "${#failed[@]}" -gt 0 ]; then
